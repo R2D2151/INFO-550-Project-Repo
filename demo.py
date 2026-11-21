@@ -29,37 +29,42 @@ DEBUG_LAYOUT = [
         "#.P.#",
         "#####"
     ]
-RIP_LAYOUT = [
-        "#####",
-        "#GGG#",
-        "#G#G#",
-        "#GPG#",
-        "#####"
-    ]
-
-TINY_LAYOUT = [
-        "#####",
-        "#.G.#",
-        "#G#G#",
-        "#.P.#",
-        "#####"
-    ]
-pacman_env = prb.PacMan(max_idle_ticks=30, max_ticks=50)  # Can put in layout=DEBUG_LAYOUT or TINY_LAYOUT to try others
+   # Small 5x5 layout (8 walkable cells, 1 ghost, 4 pellets => <= 1,024 states) tractable for Tabular Q-Learning
+SMALL_LAYOUT = [
+      "#####",
+      "#P .#",
+      "#.#.#",
+      "#. G#",
+      "#####",
+   ]
+   # Medium 5x7 figure-8 layout (13 walkable cells, 1 ghost, 4 pellets => <= 2,704 states) for tabular scaling tests
+MEDIUM_LAYOUT = [
+      "#######",
+      "#P . .#",
+      "#.#.# #",
+      "#  . G#",
+      "#######",
+   ]
+pacman_env = prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=50)  # Small layout for algorithms
 game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
 game.playGame()
 
-pacman_env = prb.PacMan(layout = DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=50)
-game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
-game.playGame()
+# pacman_env = prb.PacMan(layout = DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=50)
+# game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
+# game.playGame()
 
-catch_env = prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5,ball_speed=1, max_misses=5, max_ticks=100)
-game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
-game.playGame()
+# catch_env = prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5,ball_speed=1, max_misses=5, max_ticks=100)
+# game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# game.playGame()
 
-catch_env = prb.BallCatch(height=20, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
-game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
-game.playGame()
+# catch_env = prb.BallCatch(height=20, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
+# game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# game.playGame()
 
-catch_env = prb.BallCatch(height=15, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
+# catch_env = prb.BallCatch(height=15, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
+# game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# game.playGame()
+
+catch_env = prb.BallCatch(height=6, width=6, paddle_width=2, num_balls=1, ball_speed=1, max_misses=3, max_ticks=50) #Small table environment
 game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
 game.playGame()

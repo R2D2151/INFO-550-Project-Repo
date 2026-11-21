@@ -36,9 +36,8 @@ class Game:
             pCur = np.abs(pCur-1)  # Switch between the two players
         
       wIndex = self.problem.getWinner()
-      if self.problem == PacMan:
-         # code for 2 player resolution (For pacman its the Pacman vs Ghost) 
-         # Pacman wins if it eats all the pellets or ends with a positive score, Ghost wins if Pacman dies with 0 score
+      if isinstance(self.problem, PacMan):
+         #Pac-Man wins if all pellets are eaten or it ends with a positive score; Ghost wins otherwise
          if wIndex == -1:
             winner = "BLINKY" # Red ghost's name
          else:
@@ -47,11 +46,15 @@ class Game:
          score = getattr(self.problem, 'score', 0)
          print(f"The Winner is {winner} ({wIndex})!")
          print(f"Final Score: {score} (Ticks: {self.problem.ticks})")
-      else:
-         # code for single player resolution, no winner, score needed
+      elif isinstance(self.problem, BallCatch):
+         # Single player resolution for BallCatch, reporting catches vs termination status
          score = getattr(self.problem, 'score', 0)
          status = "SUCCESS" if wIndex == 0 else "TERMINATED"
          print(f"{status}! Final Score: {score} (Ticks: {self.problem.ticks})")
+      else:
+         # Two-player resolution (e.g., TicTacToe)
+         winner = "DRAW" if wIndex == -1 else self.players[wIndex]
+         print(f"The Winner is {winner} ({wIndex})!")
 
       if self.verbose:
          self.problem.showState(4000)
@@ -379,6 +382,7 @@ class PacMan:
       "###########",
    ]
 
+
    def __init__(self, layout=None, ghost= None, max_ticks=300, max_idle_ticks=80):
       self.raw_layout = layout if layout is not None else self.DEFAULT_LAYOUT
       self.height = len(self.raw_layout)
@@ -463,8 +467,8 @@ class PacMan:
    # Adding in option of multiple ghosts, so all their positions need to be tracked
    def getGhostLegalMoves(self, ghost_pos=None):
       if ghost_pos is None:
-         ghost_pos = self.ghosts[0]['position']  
-      gr, gc = self.ghosts[0]['position']  
+         ghost_pos = self.ghosts[0]['position']
+      gr, gc = ghost_pos
       legal_moves = []
       for action_idx, (dr, dc) in enumerate(self.ACTIONS):
          new_r, new_c = gr + dr, gc + dc
@@ -501,7 +505,7 @@ class PacMan:
       for ghost in self.ghosts:
          if self.pacman == ghost['position']:
             self.score -= 10
-            self.last_reward -= 50 # Heavy penalty for death and update last_reward since game ends
+            self.last_reward = -50.0 # Heavy penalty for death and update last_reward since game ends
             self.terminal = True
             self._updateState()
             return
@@ -605,13 +609,13 @@ class PacMan:
          if (r, c) != next_pac:
             next_state[r, c] = -1
 
+      # Draw Pac-Man at next position (1)
+      next_state[next_pac[0], next_pac[1]] = 1
+
       # Draw ghosts (3)
       for ghost in self.ghosts:
          gr, gc = ghost['position']
          next_state[gr, gc] = 3
-
-      # Draw Pac-Man at next position (1)
-      next_state[next_pac[0], next_pac[1]] = 1
 
       return next_state
 
