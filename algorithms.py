@@ -2,6 +2,7 @@
 This file will contain implementations of each algorithm/agent type.
 '''
 import random
+from collections import deque
 
 class RandomAgent:
   def __str__(self):
@@ -9,3 +10,228 @@ class RandomAgent:
   def getMove(self, problem):
     moves = problem.getLegalMoves()
     return moves[random.randrange(len(moves))]
+
+def _bfs_distances(start, walls, height, width):
+  # Compute shortest-path grid distances from start around walls using BFS
+  dists = {start: 0}
+  queue = deque([start])
+  while queue:
+    r, c = queue.popleft()
+    next_d = dists[(r, c)] + 1
+    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+      nr, nc = r + dr, c + dc
+      if 0 <= nr < height and 0 <= nc < width and (nr, nc) not in walls and (nr, nc) not in dists:
+        dists[(nr, nc)] = next_d
+        queue.append((nr, nc))
+  return dists
+
+
+def _has_corridor_los(pos1, pos2, walls):
+  # True if pos1 and pos2 share the same row or column with no walls between them
+  r1, c1 = pos1
+  r2, c2 = pos2
+  if r1 == r2:
+    lo, hi = (c1, c2) if c1 <= c2 else (c2, c1)
+    return all((r1, c) not in walls for c in range(lo + 1, hi))
+  if c1 == c2:
+    lo, hi = (r1, r2) if r1 <= r2 else (r2, r1)
+    return all((r, c1) not in walls for r in range(lo + 1, hi))
+  return False
+
+
+def _extract_pacman_features(problem, action):
+  # Extract the 12 normalized Pac-Man features from the revised proposal
+  height, width = problem.height, problem.width
+  max_dist = float(max(1, height + width))
+
+  # Resolve Pac-Man's next position for this candidate action
+  cur_pac = problem.pacman
+  move_idx = action if isinstance(action, int) else problem.ACTIONS.index(action)
+  dr, dc = problem.ACTIONS[move_idx]
+  cand_pac = (cur_pac[0] + dr, cur_pac[1] + dc)
+  if 0 <= cand_pac[0] < height and 0 <= cand_pac[1] < width and cand_pac not in problem.walls:
+    next_pac = cand_pac
+  else:
+    next_pac = cur_pac
+
+  ghost_positions = [g["position"] for g in problem.ghosts]
+  steps_into_ghost = next_pac in ghost_positions
+
+  # 3. Eats Pellet Next Move (cannot eat if stepping straight onto a ghost)
+  eats_pellet = 1.0 if (not steps_into_ghost and next_pac in problem.pellets) else 0.0
+
+  # Shortest maze distances around walls from current and candidate next positions
+  cur_dists = _bfs_distances(cur_pac, problem.walls, height, width)
+  next_dists = _bfs_distances(next_pac, problem.walls, height, width)
+
+  # 2. Closest Pellet Distance, 7. Moving Toward Pellet, 11. Pellets Remaining Ratio
+  rem_pellets = [p for p in problem.pellets if p != next_pac] if eats_pellet else list(problem.pellets)
+  if rem_pellets:
+    cur_pellet_d = min(cur_dists.get(p, max_dist) for p in problem.pellets)
+    next_pellet_d = min(next_dists.get(p, max_dist) for p in rem_pellets)
+    closest_pellet_dist = next_pellet_d / max_dist
+    if eats_pellet:
+      moving_toward_pellet = 1.0
+    elif next_pellet_d < cur_pellet_d:
+      moving_toward_pellet = 1.0
+    elif next_pellet_d > cur_pellet_d:
+      moving_toward_pellet = -1.0
+    else:
+      moving_toward_pellet = 0.0
+  else:
+    closest_pellet_dist = 0.0
+    moving_toward_pellet = 1.0 if eats_pellet else 0.0
+
+  pellets_remaining_ratio = len(rem_pellets) / float(max(1, problem.total_pellets))
+
+  # 4. Closest Ghost Distance, 5. Ghost Danger (1-step), 6. Ghost Caution (2-step),
+  # 8. Moving Toward Ghost, 12. Ghost in Same Corridor
+  if ghost_positions:
+    cur_ghost_d = min(cur_dists.get(gp, max_dist) for gp in ghost_positions)
+    next_ghost_dists = [next_dists.get(gp, max_dist) for gp in ghost_positions]
+    next_ghost_d = min(next_ghost_dists)
+    closest_ghost_dist = next_ghost_d / max_dist
+    ghost_danger_1_step = 1.0 if next_ghost_d <= 1 else 0.0
+    ghost_caution_2_step = 1.0 if any(d == 2 for d in next_ghost_dists) else 0.0
+    if next_ghost_d < cur_ghost_d:
+      moving_toward_ghost = 1.0
+    elif next_ghost_d > cur_ghost_d:
+      moving_toward_ghost = -1.0
+    else:
+      moving_toward_ghost = 0.0
+    ghost_in_same_corridor = 1.0 if any(_has_corridor_los(next_pac, gp, problem.walls) for gp in ghost_positions) else 0.0
+  else:
+    closest_ghost_dist = 1.0
+    ghost_danger_1_step = 0.0
+    ghost_caution_2_step = 0.0
+    moving_toward_ghost = 0.0
+    ghost_in_same_corridor = 0.0
+
+  # 9. Number of Legal Exits and 10. Is Dead End
+  exits = 0
+  for er, ec in problem.ACTIONS:
+    nr, nc = next_pac[0] + er, next_pac[1] + ec
+    if 0 <= nr < height and 0 <= nc < width and (nr, nc) not in problem.walls:
+      exits += 1
+  num_legal_exits = exits / 4.0
+  is_dead_end = 1.0 if exits <= 1 else 0.0
+
+  return {
+    "bias": 1.0,
+    "closest_pellet_dist": closest_pellet_dist,
+    "eats_pellet_next_move": eats_pellet,
+    "closest_ghost_dist": closest_ghost_dist,
+    "ghost_danger_1_step": ghost_danger_1_step,
+    "ghost_caution_2_step": ghost_caution_2_step,
+    "moving_toward_pellet": moving_toward_pellet,
+    "moving_toward_ghost": moving_toward_ghost,
+    "num_legal_exits": num_legal_exits,
+    "is_dead_end": is_dead_end,
+    "pellets_remaining_ratio": pellets_remaining_ratio,
+    "ghost_in_same_corridor": ghost_in_same_corridor,
+  }
+
+
+def _paddle_edge_distance(paddle_x, paddle_width, ball_x):
+  # Horizontal distance from ball_x to nearest edge of the paddle (0 if already covered)
+  if paddle_x <= ball_x < paddle_x + paddle_width:
+    return 0
+  if ball_x < paddle_x:
+    return paddle_x - ball_x
+  return ball_x - (paddle_x + paddle_width - 1)
+
+
+def _extract_ballcatch_features(problem, action):
+  # Extract the 12 normalized Ball Catch features from the revised proposal
+  width = problem.width
+  max_x_dist = float(max(1, width - 1))
+  max_y_dist = float(max(1, problem.paddle_y))
+  pw = problem.paddle_width
+  cur_px = problem.paddle_x
+  dx = problem.ACTIONS[action]
+  next_px = max(0, min(width - pw, cur_px + dx))
+
+  # Sort active balls soonest-to-land / lowest (largest y) first
+  ball_schedule = []
+  for ball in problem.balls:
+    bx = int(ball["x"])
+    by = ball["y"]
+    speed = ball["speed"] if ball["speed"] > 0 else 1
+    t_hit = max(1, int(-(-(problem.paddle_y - by) // speed)))
+    ball_schedule.append((t_hit, -by, bx, by, speed))
+  ball_schedule.sort()
+
+  # 2-5 & 8: Lowest ball distance (x, y), alignment, catch feasibility, and direction
+  if ball_schedule:
+    t1, _, bx1, by1, sp1 = ball_schedule[0]
+    cur_d1 = _paddle_edge_distance(cur_px, pw, bx1)
+    next_d1 = _paddle_edge_distance(next_px, pw, bx1)
+    dist_to_lowest_ball_x = next_d1 / max_x_dist
+    next_by1 = min(problem.paddle_y, by1 + sp1)
+    dist_to_lowest_ball_y = max(0.0, problem.paddle_y - next_by1) / max_y_dist
+    aligned_with_lowest_ball = 1.0 if next_d1 == 0 else 0.0
+    can_catch_lowest_ball = 1.0 if next_d1 <= max(0, t1 - 1) else 0.0
+    if next_d1 < cur_d1:
+      moving_towards_lowest_ball = 1.0
+    elif next_d1 > cur_d1:
+      moving_towards_lowest_ball = -1.0
+    else:
+      moving_towards_lowest_ball = 0.0
+  else:
+    dist_to_lowest_ball_x = 0.0
+    dist_to_lowest_ball_y = 1.0
+    aligned_with_lowest_ball = 0.0
+    can_catch_lowest_ball = 1.0
+    moving_towards_lowest_ball = 0.0
+
+  # 6-7: 2nd lowest ball distance (x, y) for sequential catch lookahead
+  if len(ball_schedule) >= 2:
+    _, _, bx2, by2, sp2 = ball_schedule[1]
+    dist_to_2nd_lowest_ball_x = _paddle_edge_distance(next_px, pw, bx2) / max_x_dist
+    next_by2 = min(problem.paddle_y, by2 + sp2)
+    dist_to_2nd_lowest_ball_y = max(0.0, problem.paddle_y - next_by2) / max_y_dist
+  else:
+    dist_to_2nd_lowest_ball_x = 0.0
+    dist_to_2nd_lowest_ball_y = 1.0
+
+  # 9-10: Normalized distance from left and right walls
+  max_px = float(max(1, width - pw))
+  dist_to_left_wall = next_px / max_px
+  dist_to_right_wall = (width - (next_px + pw)) / max_px
+
+  # 11-12: Balls directly above paddle and average horizontal distance to all active balls
+  if ball_schedule:
+    above_count = sum(1 for _, _, bx, _, _ in ball_schedule if next_px <= bx < next_px + pw)
+    balls_directly_above_paddle = above_count / float(max(1, problem.num_balls))
+    avg_x_dist_to_all_balls = (
+      sum(_paddle_edge_distance(next_px, pw, bx) for _, _, bx, _, _ in ball_schedule)
+      / (len(ball_schedule) * max_x_dist)
+    )
+  else:
+    balls_directly_above_paddle = 0.0
+    avg_x_dist_to_all_balls = 0.0
+
+  return {
+    "bias": 1.0,
+    "dist_to_lowest_ball_x": dist_to_lowest_ball_x,
+    "dist_to_lowest_ball_y": dist_to_lowest_ball_y,
+    "aligned_with_lowest_ball": aligned_with_lowest_ball,
+    "can_catch_lowest_ball": can_catch_lowest_ball,
+    "dist_to_2nd_lowest_ball_x": dist_to_2nd_lowest_ball_x,
+    "dist_to_2nd_lowest_ball_y": dist_to_2nd_lowest_ball_y,
+    "moving_towards_lowest_ball": moving_towards_lowest_ball,
+    "dist_to_left_wall": dist_to_left_wall,
+    "dist_to_right_wall": dist_to_right_wall,
+    "balls_directly_above_paddle": balls_directly_above_paddle,
+    "avg_x_dist_to_all_balls": avg_x_dist_to_all_balls,
+  }
+
+
+def extract_features(problem, action):
+  # Unified feature extractor dispatching by class name to avoid circular imports with problems.py
+  name = type(problem).__name__
+  if name == "PacMan":
+    return _extract_pacman_features(problem, action)
+  if name == "BallCatch":
+    return _extract_ballcatch_features(problem, action)
+  return {"bias": 1.0}
