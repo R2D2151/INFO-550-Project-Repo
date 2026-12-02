@@ -2,7 +2,7 @@
 This file will contain implementations of each algorithm/agent type.
 '''
 import random
-from collections import deque
+from collections import deque, defaultdict
 
 class RandomAgent:
   def __str__(self):
@@ -353,3 +353,116 @@ class BaseRLAgent:
       self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
 
     return self.history
+
+class TabularQLearningAgent(BaseRLAgent):
+  # Standard tabular Q-learning storing Q(s, a) explicitly in a dictionary
+  def __init__(self, alpha=0.2, gamma=0.95, epsilon=1.0, epsilon_min=0.05, epsilon_decay=0.995):
+    super().__init__(alpha=alpha, gamma=gamma, epsilon=epsilon, epsilon_min=epsilon_min, epsilon_decay=epsilon_decay)
+    self.q_table = defaultdict(float)
+
+  def __str__(self):
+    return "Tabular Q-Learning Agent"
+
+  def get_q_value(self, problem, state_key, action):
+    return self.q_table[(state_key, action)]
+
+  def update(self, problem, state_key, action, reward, next_state_key, next_legal_moves, done, pre_step_context=None):
+    current_q = self.q_table[(state_key, action)]
+    if done or not next_legal_moves:
+      target = reward
+    else:
+      max_next_q = max(self.q_table[(next_state_key, a)] for a in next_legal_moves)
+      target = reward + self.gamma * max_next_q
+    self.q_table[(state_key, action)] = current_q + self.alpha * (target - current_q)
+
+  def get_table_size(self):
+    # Return (unique states visited, total (state, action) Q-table entries)
+    return len(self.visited_states), len(self.q_table)
+
+
+class DoubleQLearningAgent(BaseRLAgent):
+  # Double Q-learning using two Q-tables (Q_a, Q_b) to reduce maximization bias
+  def __init__(self, alpha=0.2, gamma=0.95, epsilon=1.0, epsilon_min=0.05, epsilon_decay=0.995):
+    super().__init__(alpha=alpha, gamma=gamma, epsilon=epsilon, epsilon_min=epsilon_min, epsilon_decay=epsilon_decay)
+    self.q_a = defaultdict(float)
+    self.q_b = defaultdict(float)
+
+  def __str__(self):
+    return "Double Q-Learning Agent"
+
+  def get_q_value(self, problem, state_key, action):
+    # Average both tables so start-state Q estimates stay on the same scale as Tabular Q and returns
+    return 0.5 * (self.q_a[(state_key, action)] + self.q_b[(state_key, action)])
+
+  def _best_action_for_table(self, q_table, state_key, legal_moves):
+    # Pick greedy action from a single table with random tie-breaking
+    q_vals = [q_table[(state_key, a)] for a in legal_moves]
+    max_q = max(q_vals)
+    best_actions = [a for a, q in zip(legal_moves, q_vals) if q == max_q]
+    return random.choice(best_actions)
+
+  def update(self, problem, state_key, action, reward, next_state_key, next_legal_moves, done, pre_step_context=None):
+    # Randomly update Q_a or Q_b with equal probability, decoupling action selection from value estimation
+    if random.random() < 0.5:
+      current_q = self.q_a[(state_key, action)]
+      if done or not next_legal_moves:
+        target = reward
+      else:
+        best_next = self._best_action_for_table(self.q_a, next_state_key, next_legal_moves)
+        target = reward + self.gamma * self.q_b[(next_state_key, best_next)]
+      self.q_a[(state_key, action)] = current_q + self.alpha * (target - current_q)
+    else:
+      current_q = self.q_b[(state_key, action)]
+      if done or not next_legal_moves:
+        target = reward
+      else:
+        best_next = self._best_action_for_table(self.q_b, next_state_key, next_legal_moves)
+        target = reward + self.gamma * self.q_a[(next_state_key, best_next)]
+      self.q_b[(state_key, action)] = current_q + self.alpha * (target - current_q)
+
+  def get_table_size(self):
+    # Return (unique states visited, unique (state, action) keys stored across both tables)
+    return len(self.visited_states), len(set(self.q_a.keys()) | set(self.q_b.keys()))
+
+
+class ApproximateQLearningAgent(BaseRLAgent):
+  # Linear Approximate Q-learning: Q(s, a) = sum_k w_k * f_k(s, a)
+  # Uses a smaller default alpha (0.01) and weight clipping to prevent off-policy linear divergence
+  def __init__(self, alpha=0.01, gamma=0.95, epsilon=1.0, epsilon_min=0.05, epsilon_decay=0.995, weight_clip=100.0):
+    super().__init__(alpha=alpha, gamma=gamma, epsilon=epsilon, epsilon_min=epsilon_min, epsilon_decay=epsilon_decay)
+    self.weights = defaultdict(float)
+    self.weight_clip = weight_clip
+
+  def __str__(self):
+    return "Approximate Q-Learning Agent"
+
+  def _dot(self, features):
+    return sum(self.weights[k] * v for k, v in features.items())
+
+  def get_q_value(self, problem, state_key, action):
+    features = extract_features(problem, action)
+    return self._dot(features)
+
+  def before_step(self, problem, state_key, action):
+    # Snapshot feature vector f(s, a) before doMove() mutates the environment into s'
+    return extract_features(problem, action)
+
+  def update(self, problem, state_key, action, reward, next_state_key, next_legal_moves, done, pre_step_context=None):
+    features = pre_step_context if pre_step_context is not None else extract_features(problem, action)
+    current_q = self._dot(features)
+    if done or not next_legal_moves:
+      target = reward
+    else:
+      max_next_q = self.get_max_q_value(problem, next_state_key, next_legal_moves)
+      target = reward + self.gamma * max_next_q
+
+    td_error = target - current_q
+    for k, v in features.items():
+      new_w = self.weights[k] + self.alpha * td_error * v
+      if self.weight_clip is not None:
+        new_w = max(-self.weight_clip, min(self.weight_clip, new_w))
+      self.weights[k] = new_w
+
+  def get_weights(self):
+    # Return a plain dict copy of learned feature weights for analysis and plotting
+    return dict(self.weights)
