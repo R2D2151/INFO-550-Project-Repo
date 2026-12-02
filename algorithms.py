@@ -228,11 +228,11 @@ def _extract_ballcatch_features(problem, action):
 
 
 def extract_features(problem, action):
-  # Unified feature extractor dispatching by class name to avoid circular imports with problems.py
-  name = type(problem).__name__
-  if name == "PacMan":
+  # Check class hierarchy names so subclasses inherit the 12-feature extractors instead of falling back to {"bias": 1.0}
+  class_names = {cls.__name__ for cls in type(problem).__mro__}
+  if "PacMan" in class_names:
     return _extract_pacman_features(problem, action)
-  if name == "BallCatch":
+  if "BallCatch" in class_names:
     return _extract_ballcatch_features(problem, action)
   return {"bias": 1.0}
 

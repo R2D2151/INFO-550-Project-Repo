@@ -6,10 +6,12 @@ We recommend adding the ability to run a subset of the comparisons for testing p
 import math
 import random
 import time
+import csv
 
 import problems as prb
 import algorithms as alg
 
+SAVE_CSV = True
 
 # Shared tabular-tractable Pac-Man layouts (DEFAULT_LAYOUT in problems.py is used for large-scale tests)
 SMALL_LAYOUT = [
@@ -18,6 +20,14 @@ SMALL_LAYOUT = [
   "#.#.#",
   "#. G#",
   "#####",
+]
+
+SMALL_2GHOST_LAYOUT = [
+  "#######",
+  "#P . .#",
+  "#.#.# #",
+  "#G . G#",
+  "#######",
 ]
 
 MEDIUM_LAYOUT = [
@@ -51,6 +61,23 @@ def make_ballcatch_large():
 def make_ballcatch_xlarge():
   return prb.BallCatch(height=15, width=20, paddle_width=10, num_balls=8, ball_speed=1, max_misses=8, max_ticks=100)
 
+class UnconstrainedBallCatch(prb.BallCatch):
+  # Variant for risk/cluster hypothesis: balls spawn anywhere across width so the agent
+  # may need to sacrifice an isolated ball (accepting a miss) to stay under a larger cluster
+  def _spawnBall(self):
+    y = 0
+    top_xs = {int(ball["x"]) for ball in self.balls if int(ball["y"]) == y}
+    candidates = [x for x in range(self.width) if x not in top_xs]
+    if not candidates:
+      candidates = list(range(self.width))
+    return {"x": random.choice(candidates), "y": y, "speed": self.ball_speed}
+
+
+def make_pacman_small_2ghost():
+  return prb.PacMan(layout=SMALL_2GHOST_LAYOUT, max_idle_ticks=40, max_ticks=80)
+
+def make_ballcatch_risk_cluster():
+  return UnconstrainedBallCatch(height=10, width=10, paddle_width=4, num_balls=4, ball_speed=1, max_misses=10, max_ticks=80)
 
 def _mean_std(values):
   if not values:
@@ -170,18 +197,113 @@ def run_experiment(label, agent_fn, env_fn, train_episodes=1000, eval_episodes=1
   }
 
 
-def print_summary_table(title, rows):
+def print_summary_table(title, rows, fail_label="Fail"):
   # Print a formatted comparison summary table to the terminal
   print(f"\n=== {title} ===")
-  header = f"{'Agent':<26} | {'Win %':>7} | {'Score':>8} | {'DiscRet':>8} | {'StartQ':>8} | {'Bias':>7} | {'States':>7} | {'Time(s)':>7}"
+  header = (
+    f"{'Agent':<26} | {'Win %':>7} | {'Score (±Std)':>15} | {'DiscRet':>8} | "
+    f"{'StartQ':>8} | {'Bias':>7} | {fail_label:>7} | {'States':>7} | {'Time(s)':>7}"
+  )
   print(header)
   print("-" * len(header))
   for r in rows:
+    score_str = f"{r['avg_score']:6.2f} ±{r['score_std']:5.2f}"
     print(
-      f"{r['label']:<26} | {r['win_rate']:6.1f}% | {r['avg_score']:8.2f} | "
+      f"{r['label']:<26} | {r['win_rate']:6.1f}% | {score_str:>15} | "
       f"{r['avg_disc_return']:8.2f} | {r['avg_start_q']:8.2f} | {r['bias']:+7.2f} | "
-      f"{r['states']:7d} | {r['elapsed']:7.2f}"
+      f"{r['avg_failure']:7.2f} | {r['states']:7d} | {r['elapsed']:7.2f}"
     )
+
+
+def save_summary_csv(filename, scenario_name, rows, append=False):
+  # Save summary metrics to CSV so every number in the final report is reproducible from comparisons.py
+  if not SAVE_CSV:
+    return
+  fieldnames = [
+    "scenario", "agent", "win_rate", "win_std", "avg_score", "score_std",
+    "avg_disc_return", "avg_start_q", "bias", "avg_ticks", "avg_failure", "states", "elapsed_s"
+  ]
+  mode = "a" if append else "w"
+  with open(filename, mode, newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=fieldnames)
+    if not append:
+      writer.writeheader()
+    for r in rows:
+      writer.writerow({
+        "scenario": scenario_name,
+        "agent": r["label"],
+        "win_rate": round(r["win_rate"], 3),
+        "win_std": round(r["win_std"], 3),
+        "avg_score": round(r["avg_score"], 3),
+        "score_std": round(r["score_std"], 3),
+        "avg_disc_return": round(r["avg_disc_return"], 3),
+        "avg_start_q": round(r["avg_start_q"], 3),
+        "bias": round(r["bias"], 3),
+        "avg_ticks": round(r["avg_ticks"], 3),
+        "avg_failure": round(r["avg_failure"], 3),
+        "states": r["states"],
+        "elapsed_s": round(r["elapsed"], 3),
+      })
+
+
+def save_histories_csv(filename, scenario_name, rows, append=False):
+  # Save episode-by-episode mean learning curves (averaged across seeds) for plotting
+  if not SAVE_CSV:
+    return
+  fieldnames = [
+    "scenario", "agent", "episode", "avg_reward", "avg_discounted_return",
+    "avg_start_q", "est_bias", "win_rate", "avg_states_visited"
+  ]
+  mode = "a" if append else "w"
+  with open(filename, mode, newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=fieldnames)
+    if not append:
+      writer.writeheader()
+    for r in rows:
+      hists = r.get("histories", [])
+      if not hists:
+        continue
+      n_eps = min(len(h["rewards"]) for h in hists)
+      n_seeds = float(len(hists))
+      for ep in range(n_eps):
+        avg_r = sum(h["rewards"][ep] for h in hists) / n_seeds
+        avg_dr = sum(h["discounted_returns"][ep] for h in hists) / n_seeds
+        avg_sq = sum(h["start_q_values"][ep] for h in hists) / n_seeds
+        win_r = 100.0 * sum(h["wins"][ep] for h in hists) / n_seeds
+        avg_st = sum(h["states_visited"][ep] for h in hists) / n_seeds
+        writer.writerow({
+          "scenario": scenario_name,
+          "agent": r["label"],
+          "episode": ep + 1,
+          "avg_reward": round(avg_r, 3),
+          "avg_discounted_return": round(avg_dr, 3),
+          "avg_start_q": round(avg_sq, 3),
+          "est_bias": round(avg_sq - avg_dr, 3),
+          "win_rate": round(win_r, 3),
+          "avg_states_visited": round(avg_st, 1),
+        })
+
+
+def save_weights_csv(filename, scenario_name, rows, append=False):
+  # Save learned linear feature weights for Approximate Q agents
+  if not SAVE_CSV:
+    return
+  fieldnames = ["scenario", "agent", "feature", "weight"]
+  mode = "a" if append else "w"
+  with open(filename, mode, newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=fieldnames)
+    if not append:
+      writer.writeheader()
+    for r in rows:
+      agent = r.get("agent")
+      if agent is not None and hasattr(agent, "get_weights"):
+        for feat, val in sorted(agent.get_weights().items()):
+          writer.writerow({
+            "scenario": scenario_name,
+            "agent": r["label"],
+            "feature": feat,
+            "weight": round(val, 4),
+          })
 
 
 # Select which comparisons to run:
@@ -203,7 +325,7 @@ if 0 in compsToRun:
       run_experiment("Approximate Q-Learning", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.995), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
     ]
     print_summary_table(title, rows)
-    
+
 # compsToRun = [0]
 
 # if 0 in compsToRun: 
