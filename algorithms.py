@@ -235,3 +235,121 @@ def extract_features(problem, action):
   if name == "BallCatch":
     return _extract_ballcatch_features(problem, action)
   return {"bias": 1.0}
+
+
+def get_state_key(problem):
+  # Convert a problem's 2D grid state into a fast hashable key for Q-tables
+  state = problem.state
+  if hasattr(state, "tobytes"):
+    return (state.shape, state.tobytes())
+  return tuple(tuple(row) for row in state)
+
+
+class BaseRLAgent:
+  # Shared reinforcement learning base class for Tabular Q, Double Q, and Approximate Q
+  def __init__(self, alpha=0.1, gamma=0.95, epsilon=1.0, epsilon_min=0.05, epsilon_decay=0.995):
+    self.alpha = alpha
+    self.gamma = gamma
+    self.initial_epsilon = epsilon
+    self.epsilon = epsilon
+    self.epsilon_min = epsilon_min
+    self.epsilon_decay = epsilon_decay
+    self.train_mode = True
+    self.visited_states = set()
+    self.history = {
+      "rewards": [],
+      "discounted_returns": [],
+      "scores": [],
+      "wins": [],
+      "ticks": [],
+      "start_q_values": [],
+      "states_visited": [],
+    }
+
+  def set_eval_mode(self):
+    # Disable epsilon exploration during evaluation or visual demos
+    self.train_mode = False
+
+  def set_train_mode(self):
+    self.train_mode = True
+
+  def get_q_value(self, problem, state_key, action):
+    raise NotImplementedError
+
+  def before_step(self, problem, state_key, action):
+    # Hook called before doMove() so Approximate Q-Learning can snapshot features of (s, a)
+    return None
+
+  def update(self, problem, state_key, action, reward, next_state_key, next_legal_moves, done, pre_step_context=None):
+    raise NotImplementedError
+
+  def get_max_q_value(self, problem, state_key, legal_moves):
+    if not legal_moves:
+      return 0.0
+    return max(self.get_q_value(problem, state_key, a) for a in legal_moves)
+
+  def get_best_action(self, problem, state_key, legal_moves):
+    # Break Q-value ties randomly so early zero-initialized tables do not bias toward action 0
+    q_vals = [self.get_q_value(problem, state_key, a) for a in legal_moves]
+    max_q = max(q_vals)
+    best_actions = [a for a, q in zip(legal_moves, q_vals) if q == max_q]
+    return random.choice(best_actions)
+
+  def getMove(self, problem):
+    # Epsilon-greedy action selection compatible with Game.playGame()
+    legal_moves = problem.getLegalMoves()
+    if not legal_moves:
+      return None
+    if self.train_mode and random.random() < self.epsilon:
+      return random.choice(legal_moves)
+    return self.get_best_action(problem, get_state_key(problem), legal_moves)
+
+  def train(self, problem, episodes=1000, reset_epsilon=False):
+    # Run training episodes directly on the environment and record learning/bias metrics
+    self.set_train_mode()
+    if reset_epsilon:
+      self.epsilon = self.initial_epsilon
+
+    for _ in range(episodes):
+      problem.reset()
+      state_key = get_state_key(problem)
+      self.visited_states.add(state_key)
+
+      # Record start-state max Q(s_0, a) for overestimation bias tracking
+      init_moves = problem.getLegalMoves()
+      start_q = self.get_max_q_value(problem, state_key, init_moves)
+
+      ep_reward = 0.0
+      ep_discounted = 0.0
+      discount = 1.0
+
+      while not problem.isTerminal():
+        action = self.getMove(problem)
+        pre_ctx = self.before_step(problem, state_key, action)
+        problem.doMove(action)
+
+        reward = getattr(problem, "last_reward", 0.0)
+        done = problem.isTerminal()
+        next_state_key = get_state_key(problem)
+        self.visited_states.add(next_state_key)
+        next_legal_moves = [] if done else problem.getLegalMoves()
+
+        self.update(problem, state_key, action, reward, next_state_key, next_legal_moves, done, pre_ctx)
+
+        ep_reward += reward
+        ep_discounted += discount * reward
+        discount *= self.gamma
+        state_key = next_state_key
+
+      self.history["rewards"].append(ep_reward)
+      self.history["discounted_returns"].append(ep_discounted)
+      self.history["scores"].append(getattr(problem, "score", 0))
+      self.history["wins"].append(1 if problem.getWinner() == 0 else 0)
+      self.history["ticks"].append(getattr(problem, "ticks", 0))
+      self.history["start_q_values"].append(start_q)
+      self.history["states_visited"].append(len(self.visited_states))
+
+      # Decay exploration rate after each episode
+      self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
+
+    return self.history
