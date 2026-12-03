@@ -305,13 +305,64 @@ def save_weights_csv(filename, scenario_name, rows, append=False):
             "weight": round(val, 4),
           })
 
+# Comparison 1: Estimation Bias
+def run_comp1_estimation_bias(seeds=(0, 1, 2, 3, 4)):
+  # Comparison 1: Tabular Q-Learning vs. Double Q-Learning (Estimation Bias & Failure Rates)
+  print("\n" + "=" * 80)
+  print("COMPARISON 1: Tabular Q-Learning vs. Double Q-Learning (Estimation Bias)")
+  print("=" * 80)
+
+  scenarios = [
+    ("PacMan SMALL (1 ghost)", make_pacman_small, 2500, 0.997, "Death"),
+    ("PacMan MEDIUM (1 ghost)", make_pacman_medium, 4000, 0.9985, "Death"),
+    ("PacMan SMALL_2GHOST (2 ghosts)", make_pacman_small_2ghost, 5000, 0.999, "Death"),
+    ("BallCatch 6x6 (1 ball)", make_ballcatch_small, 2000, 0.997, "Misses"),
+    ("BallCatch 6x5 (2 balls)", make_ballcatch_medium, 3500, 0.9985, "Misses"),
+  ]
+
+  summary_csv = "comp1_bias_summary.csv"
+  history_csv = "comp1_bias_histories.csv"
+
+  for idx, (title, env_fn, train_eps, eps_decay, fail_label) in enumerate(scenarios):
+    rows = [
+      run_experiment(
+        "Random", lambda: alg.RandomAgent(), env_fn,
+        train_episodes=0, eval_episodes=100, seeds=seeds, train=False
+      ),
+      run_experiment(
+        "Tabular Q (alpha=0.2)",
+        lambda d=eps_decay: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+      run_experiment(
+        "Double Q (alpha=0.2)",
+        lambda d=eps_decay: alg.DoubleQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+      run_experiment(
+        "Tabular Q (alpha=0.5)",
+        lambda d=eps_decay: alg.TabularQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+      run_experiment(
+        "Double Q (alpha=0.5)",
+        lambda d=eps_decay: alg.DoubleQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+    ]
+    print_summary_table(f"Comp 1 - {title}", rows, fail_label=fail_label)
+    save_summary_csv(summary_csv, title, rows, append=(idx > 0))
+    save_histories_csv(history_csv, title, rows, append=(idx > 0))
+
+  if SAVE_CSV:
+    print(f"\nSaved Comparison 1 results to {summary_csv} and {history_csv}")
 
 # Select which comparisons to run:
 #   0: Quick sanity check of all 4 agents on small PacMan & BallCatch
-#   1: (Commit 7) Tabular Q vs. Double Q — Estimation Bias
-#   2: (Commit 8) Tabular Q vs. Approximate Q — Generalization & Scalability
-#   3: (Commit 9) Feature Weight Importance & Exploration / Risk Analysis
-compsToRun = [0]
+#   1: Tabular Q vs. Double Q — Estimation Bias
+#   2: Tabular Q vs. Approximate Q — Generalization & Scalability
+#   3: Feature Weight Importance & Exploration / Risk Analysis
+compsToRun = [1]
 
 if 0 in compsToRun:
   for title, env_fn, eps in [
@@ -325,6 +376,11 @@ if 0 in compsToRun:
       run_experiment("Approximate Q-Learning", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.995), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
     ]
     print_summary_table(title, rows)
+  if 1 in compsToRun:
+    run_comp1_estimation_bias()
+
+
+
 
 # compsToRun = [0]
 

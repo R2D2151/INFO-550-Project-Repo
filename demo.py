@@ -1,6 +1,8 @@
 import problems as prb
 import algorithms as alg
 
+import random
+import cv2
 '''
 This file will contain the code needed to run a demonstration of your project. 
 
@@ -25,7 +27,7 @@ DEBUG_LAYOUT = [
         "#.G.#",
         "#.#.#",
         "#.G.#",
-        "#.#G#",
+        "#.#.#",
         "#.P.#",
         "#####"
     ]
@@ -45,26 +47,129 @@ MEDIUM_LAYOUT = [
       "#  . G#",
       "#######",
    ]
-pacman_env = prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=50)  # Small layout for algorithms
-game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
-game.playGame()
 
-# pacman_env = prb.PacMan(layout = DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=50)
+DEFAULT_LAYOUT = [
+   "###########",
+   "#....#....#",
+   "#.##.#.##.#",
+   "#....G....#",
+   "#.##.#.##.#",
+   "#....G....#",
+   "#.##.#.##.#",
+   "#....#....#",
+   "#.##...##.#",
+   "#....P....#",
+   "###########",
+]
+# pacman_env = prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=50)  # Small layout for algorithms
 # game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
 # game.playGame()
 
-# catch_env = prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5,ball_speed=1, max_misses=5, max_ticks=100)
+# # pacman_env = prb.PacMan(layout = DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=50)
+# # game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
+# # game.playGame()
+
+# # catch_env = prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5,ball_speed=1, max_misses=5, max_ticks=100)
+# # game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# # game.playGame()
+
+# # catch_env = prb.BallCatch(height=20, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
+# # game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# # game.playGame()
+
+# # catch_env = prb.BallCatch(height=15, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
+# # game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
+# # game.playGame()
+
+# catch_env = prb.BallCatch(height=6, width=6, paddle_width=2, num_balls=1, ball_speed=1, max_misses=3, max_ticks=50) #Small table environment
 # game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
 # game.playGame()
 
-# catch_env = prb.BallCatch(height=20, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
-# game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
-# game.playGame()
+def run_visual_demo(title, agent, env, seed=0):
+  # Reset environment, print agent summary (start-state Q or learned weights), and play 1 visual game
+  random.seed(seed)
+  env.reset()
+  if hasattr(agent, "set_eval_mode"):
+    agent.set_eval_mode()
 
-# catch_env = prb.BallCatch(height=15, width=20, paddle_width=10, num_balls=8,ball_speed=1, max_misses=8, max_ticks=100)
-# game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
-# game.playGame()
+  print("\n" + "=" * 65)
+  print(f"DEMO: {title}")
+  if hasattr(agent, "get_max_q_value"):
+    s0 = alg.get_state_key(env)
+    start_q = agent.get_max_q_value(env, s0, env.getLegalMoves())
+    print(f"Estimated Start-State Max Q(s0): {start_q:.2f}")
+  if hasattr(agent, "get_weights"):
+    top_w = sorted(agent.get_weights().items(), key=lambda kv: -abs(kv[1]))[:4]
+    print("Top Learned Weights:", ", ".join(f"{k}={v:+.2f}" for k, v in top_w))
+  print("(Press 'q' or 'Esc' in the game window to skip to the next demo)")
+  print("=" * 65)
 
-catch_env = prb.BallCatch(height=6, width=6, paddle_width=2, num_balls=1, ball_speed=1, max_misses=3, max_ticks=50) #Small table environment
-game = prb.Game(catch_env, pZero=alg.RandomAgent(), verbose=True)
-game.playGame()
+  game = prb.Game(env, pZero=agent, verbose=True)
+  game.playGame()
+  try:
+    cv2.destroyAllWindows()
+  except Exception:
+    pass
+
+
+def demo_comp1_estimation_bias():
+  # Demo 1 (Comparison 1): Random vs. Tabular Q vs. Double Q on small Pac-Man and BallCatch
+  print("\n[Demo 1] Training Tabular Q and Double Q on Pac-Man DEFAULT...")
+  random.seed(0)
+  pm_tq = alg.TabularQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
+  pm_tq.train(prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
+
+  random.seed(0)
+  pm_dq = alg.DoubleQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
+  pm_dq.train(prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
+
+  run_visual_demo(
+    "Comp 1 - Random Agent (Pac-Man MEDIUM)",
+    alg.RandomAgent(),
+    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    seed=1,
+  )
+  run_visual_demo(
+    "Comp 1 - Tabular Q-Learning alpha=0.5 (Pac-Man MEDIUM)",
+    pm_tq,
+    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    seed=1,
+  )
+  run_visual_demo(
+    "Comp 1 - Double Q-Learning alpha=0.5 (Pac-Man MEDIUM)",
+    pm_dq,
+    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    seed=1,
+  )
+
+  print("\n[Demo 1] Training Tabular Q and Double Q on BallCatch 6x5 (2 balls)...")
+  random.seed(0)
+  bc_tq = alg.TabularQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
+  bc_tq.train(prb.BallCatch(height=6, width=5, paddle_width=2, num_balls=2, ball_speed=1, max_misses=3, max_ticks=50), episodes=3000)
+
+  random.seed(0)
+  bc_dq = alg.DoubleQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
+  bc_dq.train(prb.BallCatch(height=6, width=5, paddle_width=2, num_balls=2, ball_speed=1, max_misses=3, max_ticks=50), episodes=3000)
+
+  run_visual_demo(
+    "Comp 1 - Tabular Q-Learning alpha=0.5 (BallCatch 6x5, 2 balls)",
+    bc_tq,
+    prb.BallCatch(height=6, width=5, paddle_width=2, num_balls=2, ball_speed=1, max_misses=3, max_ticks=30),
+    seed=2,
+  )
+  run_visual_demo(
+    "Comp 1 - Double Q-Learning alpha=0.5 (BallCatch 6x5, 2 balls)",
+    bc_dq,
+    prb.BallCatch(height=6, width=5, paddle_width=2, num_balls=2, ball_speed=1, max_misses=3, max_ticks=30),
+    seed=2,
+  )
+
+
+# Select which comparison demos to play:
+#   1: Comparison 1 — Random vs. Tabular Q vs. Double Q (Estimation Bias)
+#   2: Comparison 2 — Tabular Q vs. Approximate Q on large maps (coming next)
+#   3: Comparison 3 — Approximate Q feature weights & risk/cluster trade-off (coming after)
+demosToRun = [1]
+
+if 1 in demosToRun:
+  demo_comp1_estimation_bias()
