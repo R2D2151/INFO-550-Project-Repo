@@ -79,6 +79,27 @@ def make_pacman_small_2ghost():
 def make_ballcatch_risk_cluster():
   return UnconstrainedBallCatch(height=10, width=10, paddle_width=4, num_balls=4, ball_speed=1, max_misses=10, max_ticks=80)
 
+# 11x11 layout with 3 ghosts
+LARGE_3GHOST_LAYOUT = [
+  "###########",
+  "#...G#....#",
+  "#.##.#.##.#",
+  "#....G....#",
+  "#.##.#.##.#",
+  "#....G....#",
+  "#.##.#.##.#",
+  "#....#....#",
+  "#.##...##.#",
+  "#....P....#",
+  "###########",
+]
+
+def make_pacman_large_3ghost():
+  return prb.PacMan(layout=LARGE_3GHOST_LAYOUT, max_idle_ticks=60, max_ticks=150)
+
+def make_ballcatch_risk_hard():
+  return UnconstrainedBallCatch(height=10, width=10, paddle_width=3, num_balls=5, ball_speed=1, max_misses=10, max_ticks=80)
+
 def _mean_std(values):
   if not values:
     return 0.0, 0.0
@@ -468,31 +489,140 @@ def run_comp2_generalization_scalability(seeds=(0, 1, 2)):
   if SAVE_CSV:
     print(f"\nSaved Comparison 2 results to {summary_csv}, {history_csv}, and {weights_csv}")
 
+# Comparison 3: Feature Weight Importance & Exploration / Risk Analysis
+# Establish a table of learned Approximate Q feature weights across scenarios to analyze which features are most important for survival vs. scoring, and how risk trade-offs affect exploration and learning.
+def print_weight_comparison_table(title, named_rows):
+  # Print a side-by-side table of learned Approximate Q feature weights across scenarios
+  print(f"\n=== {title} ===")
+  all_feats = sorted({k for _, r in named_rows for k in r["agent"].get_weights().keys()})
+  col_w = 15
+  header = f"{'Feature':<28} | " + " | ".join(f"{name:>{col_w}}" for name, _ in named_rows)
+  print(header)
+  print("-" * len(header))
+  for feat in all_feats:
+    vals = [r["agent"].get_weights().get(feat, 0.0) for _, r in named_rows]
+    print(f"{feat:<28} | " + " | ".join(f"{v:+{col_w}.2f}" for v in vals))
+
+
+def run_comp3_feature_weights_and_risk(seeds=(0, 1, 2)):
+  print("\n" + "=" * 80)
+  print("COMPARISON 3: Feature Weight Importance, Risk Trade-Offs & Exploration")
+  print("=" * 80)
+
+  summary_csv = "comp3_risk_summary.csv"
+  history_csv = "comp3_risk_histories.csv"
+  weights_csv = "comp3_risk_weights.csv"
+  wrote_any = False
+
+  # Part 3A: Pac-Man survival vs. scoring feature weights as ghost count rises (1G -> 2G -> 3G)
+  pm_weight_cols = []
+  pm_scenarios = [
+    ("Medium (1G)", "PacMan MEDIUM (1 ghost)", make_pacman_medium, 600),
+    ("Small (2G)",  "PacMan SMALL_2GHOST (2 ghosts)", make_pacman_small_2ghost, 800),
+    ("Large (2G)",  "PacMan LARGE (11x11, 2 ghosts)", make_pacman_large, 250),
+    ("Large (3G)",  "PacMan LARGE_3GHOST (11x11, 3 ghosts)", make_pacman_large_3ghost, 250),
+  ]
+  for short_name, title, env_fn, train_eps in pm_scenarios:
+    rows = [
+      run_experiment("Random", lambda: alg.RandomAgent(), env_fn, train_episodes=0, eval_episodes=100, seeds=seeds, train=False),
+      run_experiment(
+        "Approximate Q-Learning",
+        lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.992),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+    ]
+    print_summary_table(f"Comp 3A - {title}", rows, fail_label="Death")
+    save_summary_csv(summary_csv, f"3A: {title}", rows, append=wrote_any)
+    save_histories_csv(history_csv, f"3A: {title}", rows, append=wrote_any)
+    save_weights_csv(weights_csv, f"3A: {title}", rows, append=wrote_any)
+    wrote_any = True
+    pm_weight_cols.append((short_name, rows[1]))
+
+  print_weight_comparison_table("Comp 3A - Learned Pac-Man Weights Across Ghost Risk", pm_weight_cols)
+
+  # Part 3B: BallCatch constrained vs. unconstrained risk/cluster trade-off
+  bc_weight_cols = []
+  bc_scenarios = [
+    ("Constrained 5B",  "BallCatch Constrained (10x10, pw=5, 5B)", make_ballcatch_large, 400),
+    ("Risk Cluster 4B", "BallCatch Unconstrained (10x10, pw=4, 4B)", make_ballcatch_risk_cluster, 500),
+    ("Risk Hard 5B",    "BallCatch Unconstrained Hard (10x10, pw=3, 5B)", make_ballcatch_risk_hard, 500),
+  ]
+  for short_name, title, env_fn, train_eps in bc_scenarios:
+    rows = [
+      run_experiment("Random", lambda: alg.RandomAgent(), env_fn, train_episodes=0, eval_episodes=100, seeds=seeds, train=False),
+      run_experiment(
+        "Tabular Q-Learning",
+        lambda: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.994),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+      run_experiment(
+        "Approximate Q-Learning",
+        lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.994),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+    ]
+    print_summary_table(f"Comp 3B - {title}", rows, fail_label="Misses")
+    save_summary_csv(summary_csv, f"3B: {title}", rows, append=True)
+    save_histories_csv(history_csv, f"3B: {title}", rows, append=True)
+    save_weights_csv(weights_csv, f"3B: {title}", rows, append=True)
+    bc_weight_cols.append((short_name, rows[2]))
+
+  print_weight_comparison_table("Comp 3B - Learned BallCatch Weights (Constrained vs. Risk/Cluster)", bc_weight_cols)
+
+  # Part 3C: Exploration rate (epsilon decay) sweep on high-risk 2-ghost Pac-Man
+  exp_rows = []
+  for label, decay in [("Fast (0.985)", 0.985), ("Balanced (0.995)", 0.995), ("Slow (0.999)", 0.999)]:
+    exp_rows.append(run_experiment(
+      f"Tabular Q - {label}",
+      lambda d=decay: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=d),
+      make_pacman_small_2ghost, train_episodes=1500, eval_episodes=100, seeds=seeds
+    ))
+    exp_rows.append(run_experiment(
+      f"Double Q  - {label}",
+      lambda d=decay: alg.DoubleQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=d),
+      make_pacman_small_2ghost, train_episodes=1500, eval_episodes=100, seeds=seeds
+    ))
+    exp_rows.append(run_experiment(
+      f"Approx Q  - {label}",
+      lambda d=decay: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=d),
+      make_pacman_small_2ghost, train_episodes=600, eval_episodes=100, seeds=seeds
+    ))
+  print_summary_table("Comp 3C - Exploration Decay Sweep (PacMan SMALL_2GHOST)", exp_rows, fail_label="Death")
+  save_summary_csv(summary_csv, "3C: Exploration Sweep (PacMan SMALL_2GHOST)", exp_rows, append=True)
+
+  if SAVE_CSV:
+    print(f"\nSaved Comparison 3 results to {summary_csv}, {history_csv}, and {weights_csv}")
 
 # Select which comparisons to run:
 #   0: Quick sanity check of all 4 agents on small PacMan & BallCatch
 #   1: Tabular Q vs. Double Q — Estimation Bias
 #   2: Tabular Q vs. Approximate Q — Generalization & Scalability
 #   3: Feature Weight Importance & Exploration / Risk Analysis
-compsToRun = [2]
+compsToRun = [3]
 
-if 0 in compsToRun:
-  for title, env_fn, eps in [
-    ("Sanity Check: PacMan SMALL_LAYOUT", make_pacman_small, 1000),
-    ("Sanity Check: BallCatch 6x6 1-Ball", make_ballcatch_small, 1000),
-  ]:
-    rows = [
-      run_experiment("Random", lambda: alg.RandomAgent(), env_fn, train_episodes=0, eval_episodes=100, seeds=(0,), train=False),
-      run_experiment("Tabular Q-Learning", lambda: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.996), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
-      run_experiment("Double Q-Learning", lambda: alg.DoubleQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.996), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
-      run_experiment("Approximate Q-Learning", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.995), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
-    ]
-    print_summary_table(title, rows)
+# Fixed to run with main 
+if __name__ == "__main__":
+  if 0 in compsToRun:
+    for title, env_fn, eps in [
+      ("Sanity Check: PacMan SMALL_LAYOUT", make_pacman_small, 1000),
+      ("Sanity Check: BallCatch 6x6 1-Ball", make_ballcatch_small, 1000),
+    ]:
+      rows = [
+        run_experiment("Random", lambda: alg.RandomAgent(), env_fn, train_episodes=0, eval_episodes=100, seeds=(0,), train=False),
+        run_experiment("Tabular Q-Learning", lambda: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.996), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
+        run_experiment("Double Q-Learning", lambda: alg.DoubleQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.996), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
+        run_experiment("Approximate Q-Learning", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.995), env_fn, train_episodes=eps, eval_episodes=100, seeds=(0,)),
+      ]
+      print_summary_table(title, rows)
+
   if 1 in compsToRun:
     run_comp1_estimation_bias()
 
   if 2 in compsToRun:
     run_comp2_generalization_scalability()
+
+  if 3 in compsToRun:
+    run_comp3_feature_weights_and_risk()
 
 
 
