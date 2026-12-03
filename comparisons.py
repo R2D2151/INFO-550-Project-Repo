@@ -357,12 +357,124 @@ def run_comp1_estimation_bias(seeds=(0, 1, 2, 3, 4)):
   if SAVE_CSV:
     print(f"\nSaved Comparison 1 results to {summary_csv} and {history_csv}")
 
+
+# Comparison 2: Generalization & Scalability
+def run_transfer_experiment(label, agent_fn, train_env_fn, test_env_fn, train_episodes=1000,
+                            eval_episodes=100, seeds=(0, 1, 2), gamma=0.95):
+  # Train on a smaller environment, freeze learning, and evaluate zero-shot on a larger unseen environment
+  t0 = time.time()
+  seed_evals = []
+  states_counts = []
+  last_agent = None
+
+  for s in seeds:
+    random.seed(s)
+    agent = agent_fn()
+    if train_episodes > 0 and hasattr(agent, "train"):
+      agent.train(train_env_fn(), episodes=train_episodes)
+    ev = evaluate_agent(agent, test_env_fn, episodes=eval_episodes, gamma=gamma, seed=20000 + s)
+    seed_evals.append(ev)
+    states_counts.append(len(agent.visited_states) if hasattr(agent, "visited_states") else 0)
+    last_agent = agent
+
+  elapsed = time.time() - t0
+  win_mean, win_std = _mean_std([e["win_rate"] for e in seed_evals])
+  score_mean, score_std = _mean_std([e["avg_score"] for e in seed_evals])
+  dr_mean, _ = _mean_std([e["avg_disc_return"] for e in seed_evals])
+  sq_mean, _ = _mean_std([e["avg_start_q"] for e in seed_evals])
+  bias_mean, _ = _mean_std([e["bias"] for e in seed_evals])
+  ticks_mean, _ = _mean_std([e["avg_ticks"] for e in seed_evals])
+  fail_mean, _ = _mean_std([e["avg_failure"] for e in seed_evals])
+  states_mean, _ = _mean_std(states_counts)
+
+  return {
+    "label": label,
+    "win_rate": win_mean,
+    "win_std": win_std,
+    "avg_score": score_mean,
+    "score_std": score_std,
+    "avg_disc_return": dr_mean,
+    "avg_start_q": sq_mean,
+    "bias": bias_mean,
+    "avg_ticks": ticks_mean,
+    "avg_failure": fail_mean,
+    "states": int(round(states_mean)),
+    "elapsed": elapsed,
+    "histories": [],
+    "agent": last_agent,
+  }
+
+
+def run_comp2_generalization_scalability(seeds=(0, 1, 2)):
+  # Comparison 2: Tabular Q-Learning vs. Approximate Q-Learning (Scaling + Zero-Shot Transfer)
+  print("\n" + "=" * 80)
+  print("COMPARISON 2: Tabular Q vs. Approximate Q (Generalization & Scalability)")
+  print("=" * 80)
+
+  scaling_scenarios = [
+    ("PacMan SMALL (5x5, 1G)", make_pacman_small, 1200, 0.996, 0.995, "Death"),
+    ("PacMan MEDIUM (5x7, 1G)", make_pacman_medium, 2000, 0.998, 0.997, "Death"),
+    ("PacMan LARGE (11x11, 2G)", make_pacman_large, 250, 0.99, 0.99, "Death"),
+    ("BallCatch SMALL (6x6, 1B)", make_ballcatch_small, 1000, 0.996, 0.995, "Misses"),
+    ("BallCatch MEDIUM (6x5, 2B)", make_ballcatch_medium, 1800, 0.997, 0.996, "Misses"),
+    ("BallCatch LARGE (10x10, 5B)", make_ballcatch_large, 350, 0.992, 0.992, "Misses"),
+    ("BallCatch XLARGE (15x20, 8B)", make_ballcatch_xlarge, 250, 0.99, 0.99, "Misses"),
+  ]
+
+  summary_csv = "comp2_scalability_summary.csv"
+  history_csv = "comp2_scalability_histories.csv"
+  weights_csv = "comp2_scalability_weights.csv"
+
+  # Part A: In-environment scaling ladder
+  for idx, (title, env_fn, train_eps, tab_decay, aql_decay, fail_label) in enumerate(scaling_scenarios):
+    rows = [
+      run_experiment(
+        "Random", lambda: alg.RandomAgent(), env_fn,
+        train_episodes=0, eval_episodes=100, seeds=seeds, train=False
+      ),
+      run_experiment(
+        "Tabular Q-Learning",
+        lambda d=tab_decay: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+      run_experiment(
+        "Approximate Q-Learning",
+        lambda d=aql_decay: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=d),
+        env_fn, train_episodes=train_eps, eval_episodes=100, seeds=seeds
+      ),
+    ]
+    print_summary_table(f"Comp 2 Scaling - {title}", rows, fail_label=fail_label)
+    save_summary_csv(summary_csv, f"Scaling: {title}", rows, append=(idx > 0))
+    save_histories_csv(history_csv, f"Scaling: {title}", rows, append=(idx > 0))
+    save_weights_csv(weights_csv, f"Scaling: {title}", rows, append=(idx > 0))
+
+  # Part B: Zero-shot transfer from smaller training environment to larger unseen environment
+  transfer_pm = [
+    run_transfer_experiment("Random (on 11x11)", lambda: alg.RandomAgent(), make_pacman_medium, make_pacman_large, 0, eval_episodes=100, seeds=seeds),
+    run_transfer_experiment("Tabular Q (MEDIUM -> 11x11)", lambda: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.997), make_pacman_medium, make_pacman_large, 1500, eval_episodes=100, seeds=seeds),
+    run_transfer_experiment("Approx Q (MEDIUM -> 11x11)", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.996), make_pacman_medium, make_pacman_large, 600, eval_episodes=100, seeds=seeds),
+  ]
+  print_summary_table("Comp 2 Transfer - PacMan MEDIUM -> LARGE 11x11", transfer_pm, fail_label="Death")
+  save_summary_csv(summary_csv, "Transfer: PacMan MEDIUM -> LARGE 11x11", transfer_pm, append=True)
+
+  transfer_bc = [
+    run_transfer_experiment("Random (on 15x20 8B)", lambda: alg.RandomAgent(), make_ballcatch_medium, make_ballcatch_xlarge, 0, eval_episodes=100, seeds=seeds),
+    run_transfer_experiment("Tabular Q (6x5 2B -> 15x20 8B)", lambda: alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.997), make_ballcatch_medium, make_ballcatch_xlarge, 1500, eval_episodes=100, seeds=seeds),
+    run_transfer_experiment("Approx Q (6x5 2B -> 15x20 8B)", lambda: alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.996), make_ballcatch_medium, make_ballcatch_xlarge, 800, eval_episodes=100, seeds=seeds),
+  ]
+  print_summary_table("Comp 2 Transfer - BallCatch 6x5 2B -> 15x20 8B", transfer_bc, fail_label="Misses")
+  save_summary_csv(summary_csv, "Transfer: BallCatch 6x5 2B -> 15x20 8B", transfer_bc, append=True)
+
+  if SAVE_CSV:
+    print(f"\nSaved Comparison 2 results to {summary_csv}, {history_csv}, and {weights_csv}")
+
+
 # Select which comparisons to run:
 #   0: Quick sanity check of all 4 agents on small PacMan & BallCatch
 #   1: Tabular Q vs. Double Q — Estimation Bias
 #   2: Tabular Q vs. Approximate Q — Generalization & Scalability
 #   3: Feature Weight Importance & Exploration / Risk Analysis
-compsToRun = [1]
+compsToRun = [2]
 
 if 0 in compsToRun:
   for title, env_fn, eps in [
@@ -378,6 +490,9 @@ if 0 in compsToRun:
     print_summary_table(title, rows)
   if 1 in compsToRun:
     run_comp1_estimation_bias()
+
+  if 2 in compsToRun:
+    run_comp2_generalization_scalability()
 
 
 
