@@ -164,12 +164,61 @@ def demo_comp1_estimation_bias():
     seed=2,
   )
 
+def demo_comp2_scalability():
+  # Demo 2 (Comparison 2): Tabular Q struggles while Approximate Q generalizes on large maps
+  print("\n[Demo 2] Training Tabular Q and Approximate Q on Pac-Man 11x11 (2 ghosts)...")
+  random.seed(0)
+  pm_tq = alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.99)
+  pm_tq.train(prb.PacMan(max_idle_ticks=60, max_ticks=150), episodes=200)
+
+  random.seed(0)
+  pm_aql = alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.985)
+  pm_aql.train(prb.PacMan(max_idle_ticks=60, max_ticks=150), episodes=200)
+
+  run_visual_demo(
+    "Comp 2 - Tabular Q-Learning (Pac-Man 11x11, 2 ghosts)",
+    pm_tq,
+    prb.PacMan(max_idle_ticks=60, max_ticks=120),
+    seed=1,
+  )
+  run_visual_demo(
+    "Comp 2 - Approximate Q-Learning (Pac-Man 11x11, 2 ghosts)",
+    pm_aql,
+    prb.PacMan(max_idle_ticks=60, max_ticks=140),
+    seed=1,
+  )
+
+  print("\n[Demo 2] Training Tabular Q and Approximate Q on BallCatch 10x10 (5 balls)...")
+  random.seed(0)
+  bc_tq = alg.TabularQLearningAgent(alpha=0.2, gamma=0.95, epsilon_decay=0.99)
+  bc_tq.train(prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5, ball_speed=1, max_misses=5, max_ticks=80), episodes=250)
+
+  random.seed(0)
+  bc_aql = alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.99)
+  bc_aql.train(prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5, ball_speed=1, max_misses=5, max_ticks=80), episodes=250)
+
+  run_visual_demo(
+    "Comp 2 - Tabular Q-Learning (BallCatch 10x10, 5 balls)",
+    bc_tq,
+    prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5, ball_speed=1, max_misses=5, max_ticks=40),
+    seed=2,
+  )
+  run_visual_demo(
+    "Comp 2 - Approximate Q-Learning (BallCatch 10x10, 5 balls)",
+    bc_aql,
+    prb.BallCatch(height=10, width=10, paddle_width=5, num_balls=5, ball_speed=1, max_misses=5, max_ticks=40),
+    seed=2,
+  )
+
 
 # Select which comparison demos to play:
 #   1: Comparison 1 — Random vs. Tabular Q vs. Double Q (Estimation Bias)
 #   2: Comparison 2 — Tabular Q vs. Approximate Q on large maps (coming next)
 #   3: Comparison 3 — Approximate Q feature weights & risk/cluster trade-off (coming after)
-demosToRun = [1]
+demosToRun = [2]
 
 if 1 in demosToRun:
   demo_comp1_estimation_bias()
+
+if 2 in demosToRun:
+  demo_comp2_scalability()
