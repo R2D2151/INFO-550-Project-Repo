@@ -48,19 +48,32 @@ MEDIUM_LAYOUT = [
       "#######",
    ]
 
-DEFAULT_LAYOUT = [
-   "###########",
-   "#....#....#",
-   "#.##.#.##.#",
-   "#....G....#",
-   "#.##.#.##.#",
-   "#....G....#",
-   "#.##.#.##.#",
-   "#....#....#",
-   "#.##...##.#",
-   "#....P....#",
-   "###########",
+LARGE_3GHOST_LAYOUT = [
+  "###########",
+  "#...G#....#",
+  "#.##.#.##.#",
+  "#....G....#",
+  "#.##.#.##.#",
+  "#....G....#",
+  "#.##.#.##.#",
+  "#....#....#",
+  "#.##...##.#",
+  "#....P....#",
+  "###########",
 ]
+
+# Redefine a UnconstrainedBallCatch that allows balls to spawn anywhere across the width for comparison 3 demo
+class UnconstrainedBallCatch(prb.BallCatch):
+  # Variant for risk/cluster hypothesis: balls spawn anywhere across width so the agent
+  # may need to sacrifice an isolated ball (accepting a miss) to stay under a larger cluster
+  def _spawnBall(self):
+    y = 0
+    top_xs = {int(ball["x"]) for ball in self.balls if int(ball["y"]) == y}
+    candidates = [x for x in range(self.width) if x not in top_xs]
+    if not candidates:
+      candidates = list(range(self.width))
+    return {"x": random.choice(candidates), "y": y, "speed": self.ball_speed}
+  
 # pacman_env = prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=50)  # Small layout for algorithms
 # game = prb.Game(pacman_env, pZero=alg.RandomAgent(), verbose=True)
 # game.playGame()
@@ -111,7 +124,7 @@ def run_visual_demo(title, agent, env, seed=0):
   except Exception:
     pass
 
-
+# Demo 1 (Comparison 1)
 def demo_comp1_estimation_bias():
   # Demo 1 (Comparison 1): Random vs. Tabular Q vs. Double Q on small Pac-Man and BallCatch
   print("\n[Demo 1] Training Tabular Q and Double Q on Pac-Man DEFAULT...")
@@ -163,7 +176,7 @@ def demo_comp1_estimation_bias():
     prb.BallCatch(height=6, width=5, paddle_width=2, num_balls=2, ball_speed=1, max_misses=3, max_ticks=30),
     seed=2,
   )
-
+# Demo 2 (Comparison 2)
 def demo_comp2_scalability():
   # Demo 2 (Comparison 2): Tabular Q struggles while Approximate Q generalizes on large maps
   print("\n[Demo 2] Training Tabular Q and Approximate Q on Pac-Man 11x11 (2 ghosts)...")
@@ -210,15 +223,54 @@ def demo_comp2_scalability():
     seed=2,
   )
 
+   # Demo 3 (Comparison 3)
+def demo_comp3_risk_and_weights():
+   # Demo 3 (Comparison 3): Approximate Q on high-risk 3-ghost Pac-Man & unconstrained cluster BallCatch
+   print("\n[Demo 3] Training Approximate Q on high-risk 3-ghost Pac-Man (11x11)...")
+   random.seed(0)
+   pm3_aql = alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.985)
+   pm3_aql.train(prb.PacMan(layout=LARGE_3GHOST_LAYOUT, max_idle_ticks=60, max_ticks=150), episodes=200)
+
+   run_visual_demo(
+      "Comp 3 - Approximate Q-Learning (Pac-Man 11x11, 3 ghosts)",
+      pm3_aql,
+      prb.PacMan(layout=LARGE_3GHOST_LAYOUT, max_idle_ticks=60, max_ticks=120),
+      seed=1,
+   )
+
+   print("\n[Demo 3] Training Approximate Q on unconstrained risk/cluster BallCatch (10x10, pw=4, 4 balls)...")
+   random.seed(0)
+   bc_risk_aql = alg.ApproximateQLearningAgent(alpha=0.01, gamma=0.95, epsilon_decay=0.992)
+   bc_risk_aql.train(
+      UnconstrainedBallCatch(height=10, width=10, paddle_width=4, num_balls=4, ball_speed=1, max_misses=10, max_ticks=80),
+      episodes=400,
+   )
+
+   run_visual_demo(
+      "Comp 3 - Random Agent (Unconstrained Risk BallCatch)",
+      alg.RandomAgent(),
+      UnconstrainedBallCatch(height=10, width=10, paddle_width=4, num_balls=4, ball_speed=1, max_misses=10, max_ticks=45),
+      seed=2,
+   )
+   run_visual_demo(
+      "Comp 3 - Approximate Q-Learning (Unconstrained Risk BallCatch)",
+      bc_risk_aql,
+      UnconstrainedBallCatch(height=10, width=10, paddle_width=4, num_balls=4, ball_speed=1, max_misses=10, max_ticks=45),
+      seed=2,
+   )
+
 
 # Select which comparison demos to play:
 #   1: Comparison 1 — Random vs. Tabular Q vs. Double Q (Estimation Bias)
 #   2: Comparison 2 — Tabular Q vs. Approximate Q on large maps (coming next)
 #   3: Comparison 3 — Approximate Q feature weights & risk/cluster trade-off (coming after)
-demosToRun = [2]
+demosToRun = [1, 2, 3]
 
 if 1 in demosToRun:
-  demo_comp1_estimation_bias()
+   demo_comp1_estimation_bias()
 
 if 2 in demosToRun:
-  demo_comp2_scalability()
+   demo_comp2_scalability()
+
+if 3 in demosToRun:
+  demo_comp3_risk_and_weights()

@@ -598,7 +598,7 @@ def run_comp3_feature_weights_and_risk(seeds=(0, 1, 2)):
 #   1: Tabular Q vs. Double Q — Estimation Bias
 #   2: Tabular Q vs. Approximate Q — Generalization & Scalability
 #   3: Feature Weight Importance & Exploration / Risk Analysis
-compsToRun = [3]
+compsToRun = [1, 2, 3]
 
 # Fixed to run with main 
 if __name__ == "__main__":
