@@ -127,31 +127,31 @@ def run_visual_demo(title, agent, env, seed=0):
 # Demo 1 (Comparison 1)
 def demo_comp1_estimation_bias():
   # Demo 1 (Comparison 1): Random vs. Tabular Q vs. Double Q on small Pac-Man and BallCatch
-  print("\n[Demo 1] Training Tabular Q and Double Q on Pac-Man DEFAULT...")
+  print("\n[Demo 1] Training Tabular Q and Double Q on Pac-Man MEDIUM...")
   random.seed(0)
   pm_tq = alg.TabularQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
-  pm_tq.train(prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
+  pm_tq.train(prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
 
   random.seed(0)
   pm_dq = alg.DoubleQLearningAgent(alpha=0.5, gamma=0.95, epsilon_decay=0.998)
-  pm_dq.train(prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
+  pm_dq.train(prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=40, max_ticks=60), episodes=3000)
 
   run_visual_demo(
     "Comp 1 - Random Agent (Pac-Man MEDIUM)",
     alg.RandomAgent(),
-    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=40),
     seed=1,
   )
   run_visual_demo(
     "Comp 1 - Tabular Q-Learning alpha=0.5 (Pac-Man MEDIUM)",
     pm_tq,
-    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=40),
     seed=1,
   )
   run_visual_demo(
     "Comp 1 - Double Q-Learning alpha=0.5 (Pac-Man MEDIUM)",
     pm_dq,
-    prb.PacMan(layout=DEBUG_LAYOUT, max_idle_ticks=30, max_ticks=40),
+    prb.PacMan(layout=MEDIUM_LAYOUT, max_idle_ticks=30, max_ticks=40),
     seed=1,
   )
 
@@ -262,8 +262,8 @@ def demo_comp3_risk_and_weights():
 
 # Select which comparison demos to play:
 #   1: Comparison 1 — Random vs. Tabular Q vs. Double Q (Estimation Bias)
-#   2: Comparison 2 — Tabular Q vs. Approximate Q on large maps (coming next)
-#   3: Comparison 3 — Approximate Q feature weights & risk/cluster trade-off (coming after)
+#   2: Comparison 2 — Tabular Q vs. Approximate Q on large maps
+#   3: Comparison 3 — Approximate Q feature weights & risk/cluster trade-off
 demosToRun = [1, 2, 3]
 
 if 1 in demosToRun:
